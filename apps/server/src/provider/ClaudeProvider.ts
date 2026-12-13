@@ -61,6 +61,7 @@ import {
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import type { ProviderWorkspaceSnapshot } from "@t3tools/provider-core/server/driver";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
+import { ZAI_AUTH_METADATA, fetchZaiUsageLimits, zaiModels, zaiOrigin } from "./zai.ts";
 import {
   type ClaudeScopedLimitNames,
   claudeUsageResponseToLimits,
@@ -922,10 +923,12 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   }
 
   // First-party account fields cannot verify custom endpoint credentials.
+  const settingsEnv = yield* readClaudeSettingsEnv(claudeSettings, cwd, resolvedEnvironment);
   const baseUrl =
     capabilities.settingsBaseUrl ??
-    (yield* readClaudeSettingsEnv(claudeSettings, cwd, resolvedEnvironment)).ANTHROPIC_BASE_URL ??
+    settingsEnv.ANTHROPIC_BASE_URL ??
     resolvedEnvironment.ANTHROPIC_BASE_URL;
+  const zai = zaiOrigin(baseUrl);
   const customApiEndpoint = customClaudeApiEndpointHost(baseUrl) !== undefined;
   const endpoint = customApiEndpoint ? URL.parse(baseUrl?.trim() ?? "")?.origin : undefined;
   if (!customApiEndpoint && claudeAuthStatus(capabilities) === "unauthenticated") {
@@ -955,6 +958,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
 
   // A proxy's ANTHROPIC_AUTH_TOKEN reads as an API key; the endpoint is what the token is for.
   const authMetadata =
+    (zai ? ZAI_AUTH_METADATA : undefined) ??
     apiProviderAuthMetadata(capabilities.apiProvider) ??
     (customApiEndpoint
       ? { type: "customEndpoint", label: "Custom API endpoint", ...(endpoint ? { endpoint } : {}) }
@@ -965,7 +969,13 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
       apiKeySource: capabilities.apiKeySource,
     });
   const usageCheckedAt = capabilities.usageCheckedAt ?? checkedAt;
-  const usageLimits = !capabilities.usage
+  const usageLimits = zai
+    ? yield* fetchZaiUsageLimits({
+        origin: zai,
+        token: resolvedEnvironment.ANTHROPIC_AUTH_TOKEN ?? settingsEnv.ANTHROPIC_AUTH_TOKEN,
+        checkedAt,
+      })
+    : !capabilities.usage
     ? makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" })
     : scopedLimitNames
       ? yield* recordClaudeUsageResponse(scopedLimitNames, {
@@ -987,7 +997,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     presentation: CLAUDE_PRESENTATION,
     enabled: claudeSettings.enabled,
     checkedAt,
-    models,
+    models: zai ? zaiModels(models) : models,
     updateRequiredModels,
     slashCommands: dedupedSlashCommands,
     skills,
