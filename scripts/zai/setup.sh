@@ -163,44 +163,25 @@ PY
 fi
 mv -f "$settings.tmp" "$settings"
 
-# --- 4. Nightly self-update of the fork's `t3` ---------------------------------------------------
-# The fork publishes releases on GitHub; T3's own Update button only knows upstream versions, so a
-# nightly `t3 update --yes` (05:00) keeps this machine on the fork's newest build.
-t3_bin="$(command -v t3 || true)"
-if [ "${ZAI_AUTO_UPDATE:-1}" != 0 ] && [ -n "$t3_bin" ] && "$t3_bin" --version 2>/dev/null | grep -q -- '-zai\.'; then
-  update_log="$zai_dir/update.log"
-  case "$os" in
-    Darwin)
-      label="com.t3code-zai.update"
-      plist="$HOME/Library/LaunchAgents/$label.plist"
-      mkdir -p "$(dirname "$plist")"
-      cat >"$plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>$label</string>
-  <key>ProgramArguments</key><array><string>$t3_bin</string><string>update</string><string>--yes</string></array>
-  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>0</integer></dict>
-  <key>StandardOutPath</key><string>$update_log</string>
-  <key>StandardErrorPath</key><string>$update_log</string>
-</dict></plist>
-PLIST
+# --- 4. Remove the old nightly auto-update ------------------------------------------------------
+# Earlier versions of this script installed a nightly `t3 update --yes`; it is gone now. Update by hand.
+case "$os" in
+  Darwin)
+    plist="$HOME/Library/LaunchAgents/com.t3code-zai.update.plist"
+    if [ -f "$plist" ]; then
       launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null || true
-      launchctl bootstrap "gui/$(id -u)" "$plist"
-      say "Nightly update at 05:00 installed (launchd $label, log $update_log)" ;;
-    Linux)
-      unit_dir="$HOME/.config/systemd/user"
-      mkdir -p "$unit_dir"
-      printf '[Unit]\nDescription=Update the z.ai T3 Code fork\n\n[Service]\nType=oneshot\nExecStart=%s update --yes\n' \
-        "$t3_bin" >"$unit_dir/t3-zai-update.service"
-      printf '[Unit]\nDescription=Nightly z.ai T3 Code update\n\n[Timer]\nOnCalendar=*-*-* 05:00:00\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n' \
-        >"$unit_dir/t3-zai-update.timer"
-      systemctl --user daemon-reload && systemctl --user enable --now t3-zai-update.timer >/dev/null
-      say "Nightly update at 05:00 installed (systemd user timer t3-zai-update)" ;;
-  esac
-else
-  say "Skipped the nightly update: \`t3\` here is not the z.ai fork (install it first, see docs/zai.md)."
-fi
+      rm -f "$plist" "$zai_dir/update.log"
+      say "Removed the old nightly auto-update (launchd com.t3code-zai.update)"
+    fi ;;
+  Linux)
+    unit_dir="$HOME/.config/systemd/user"
+    if [ -f "$unit_dir/t3-zai-update.timer" ]; then
+      systemctl --user disable --now t3-zai-update.timer >/dev/null 2>&1 || true
+      rm -f "$unit_dir/t3-zai-update.timer" "$unit_dir/t3-zai-update.service"
+      systemctl --user daemon-reload 2>/dev/null || true
+      say "Removed the old nightly auto-update (systemd user timer t3-zai-update)"
+    fi ;;
+esac
 
 say "Done. Open T3 Code: Settings -> Providers shows \"z.ai\" (a running T3 picks it up by itself)."
 say "Re-run this script to update its Claude Code copy or change the key (ZAI_API_KEY=...)."

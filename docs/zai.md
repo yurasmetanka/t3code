@@ -17,9 +17,8 @@ Claude provider, `claude` command and `~/.claude` stay exactly as they are.
 | `scripts/zai/setup.sh` (new) | Installs the Claude Code copy, the z.ai config and the provider |
 | `.github/workflows/zai-release.yml` (new) | Builds `darwin-arm64` and `linux-x64` archives, publishes a release |
 
-Releases are tagged `v<upstream version>-zai.<n>`. A job on the home server (agent-ops
-`t3code-zai`) rebases this branch onto each new upstream stable release, starts the release
-workflow and sends a notification. A conflicting rebase becomes a board ticket instead.
+Releases are tagged `v<upstream version>-zai.<n>`. Builds are manual: rebase this branch onto a new
+upstream tag, push, then `gh workflow run zai-release.yml --ref zai -f version=<x.y.z>-zai.<n>`.
 
 ## Set up a Mac (or Linux machine)
 
@@ -47,8 +46,7 @@ workflow and sends a notification. A conflicting rebase becomes a board ticket i
    curl -fsSL https://raw.githubusercontent.com/yurasmetanka/t3code/zai/scripts/zai/setup.sh | sh
    ```
 
-   This also installs a nightly `t3 update --yes` (05:00) so the machine follows the fork's releases.
-   Turn it off with `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.t3code-zai.update.plist`.
+   Running it again also removes the nightly auto-update that older versions of the script installed.
 
 **z.ai** then appears in **Settings → Providers** and in the model picker (GLM-5.4, GLM-5.3 Flash).
 
